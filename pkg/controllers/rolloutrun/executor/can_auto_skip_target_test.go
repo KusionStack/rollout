@@ -16,12 +16,12 @@ import (
 // through the full Reconcile loop:
 //   - Generation mismatch
 //   - TerminatingReplicas != 0
-//   - Last-batch strict check (ObservedReplicas > DesiredReplicas)
 //   - gap <= 0 while not ready
 //   - Gap > FailureThreshold
 //   - InitialDelay not yet elapsed
 //   - nil Toleration / nil FailureThreshold
 //   - Healthy deficit with delay elapsed -> skippable (auto-skip scenario 1)
+//   - Last batch with surge replicas (ObservedReplicas > DesiredReplicas) -> still skippable
 func TestCanAutoSkipTargetRolloutRun(t *testing.T) {
 	e := &batchExecutor{}
 
@@ -32,7 +32,6 @@ func TestCanAutoSkipTargetRolloutRun(t *testing.T) {
 		item                         rolloutv1alpha1.RolloutRunStepTarget
 		info                         *workload.Info
 		currentBatchExpectedReplicas int32
-		isLastBatch                  bool
 		newStatus                    *rolloutv1alpha1.RolloutRunStatus
 	}
 
@@ -47,7 +46,6 @@ func TestCanAutoSkipTargetRolloutRun(t *testing.T) {
 				item:                         rolloutv1alpha1.RolloutRunStepTarget{Toleration: nil},
 				info:                         newInfoBuilder().generation(1).observedGen(1).updatedAvailable(5).desired(10).build(),
 				currentBatchExpectedReplicas: 10,
-				isLastBatch:                  false,
 				newStatus:                    newRolloutRunStatusWithStart(0, now),
 			},
 			want: false,
@@ -60,7 +58,6 @@ func TestCanAutoSkipTargetRolloutRun(t *testing.T) {
 				},
 				info:                         newInfoBuilder().generation(1).observedGen(1).updatedAvailable(5).desired(10).build(),
 				currentBatchExpectedReplicas: 10,
-				isLastBatch:                  false,
 				newStatus:                    newRolloutRunStatusWithStart(0, now),
 			},
 			want: false,
@@ -71,7 +68,6 @@ func TestCanAutoSkipTargetRolloutRun(t *testing.T) {
 				item:                         tolerationTarget(2, ptr.To[int32](0)),
 				info:                         newInfoBuilder().generation(2).observedGen(1).updatedAvailable(5).desired(10).build(),
 				currentBatchExpectedReplicas: 10,
-				isLastBatch:                  false,
 				newStatus:                    newRolloutRunStatusWithStart(0, now),
 			},
 			want: false,
@@ -82,21 +78,19 @@ func TestCanAutoSkipTargetRolloutRun(t *testing.T) {
 				item:                         tolerationTarget(5, ptr.To[int32](0)),
 				info:                         newInfoBuilder().generation(1).observedGen(1).updatedAvailable(5).desired(10).terminating(3).build(),
 				currentBatchExpectedReplicas: 10,
-				isLastBatch:                  false,
 				newStatus:                    newRolloutRunStatusWithStart(0, now),
 			},
 			want: false,
 		},
 		{
-			name: "Last batch strict check: ObservedReplicas > DesiredReplicas returns false",
+			name: "last batch with surge replicas (ObservedReplicas > DesiredReplicas) is still skippable within tolerance",
 			args: args{
 				item:                         tolerationTarget(5, ptr.To[int32](0)),
 				info:                         newInfoBuilder().generation(1).observedGen(1).updatedAvailable(5).desired(10).observed(11).build(),
 				currentBatchExpectedReplicas: 10,
-				isLastBatch:                  true,
 				newStatus:                    newRolloutRunStatusWithStart(0, now),
 			},
-			want: false,
+			want: true,
 		},
 		{
 			name: "gap <= 0 with healthy replicas returns false (already satisfied, no deficit to tolerate)",
@@ -104,7 +98,6 @@ func TestCanAutoSkipTargetRolloutRun(t *testing.T) {
 				item:                         tolerationTarget(5, ptr.To[int32](0)),
 				info:                         newInfoBuilder().generation(1).observedGen(1).updatedAvailable(10).desired(10).build(),
 				currentBatchExpectedReplicas: 10,
-				isLastBatch:                  false,
 				newStatus:                    newRolloutRunStatusWithStart(0, now),
 			},
 			want: false,
@@ -115,7 +108,6 @@ func TestCanAutoSkipTargetRolloutRun(t *testing.T) {
 				item:                         tolerationTarget(2, ptr.To[int32](0)),
 				info:                         newInfoBuilder().generation(1).observedGen(1).updatedAvailable(7).desired(10).build(),
 				currentBatchExpectedReplicas: 10,
-				isLastBatch:                  false,
 				newStatus:                    newRolloutRunStatusWithStart(0, now),
 			},
 			want: false,
@@ -126,7 +118,6 @@ func TestCanAutoSkipTargetRolloutRun(t *testing.T) {
 				item:                         tolerationTarget(5, ptr.To[int32](300)),
 				info:                         newInfoBuilder().generation(1).observedGen(1).updatedAvailable(5).desired(10).build(),
 				currentBatchExpectedReplicas: 10,
-				isLastBatch:                  false,
 				newStatus:                    newRolloutRunStatusWithStart(0, now), // started now, 300s not elapsed
 			},
 			want: false,
@@ -137,29 +128,26 @@ func TestCanAutoSkipTargetRolloutRun(t *testing.T) {
 				item:                         tolerationTarget(5, ptr.To[int32](300)),
 				info:                         newInfoBuilder().generation(1).observedGen(1).updatedAvailable(5).desired(10).build(),
 				currentBatchExpectedReplicas: 10,
-				isLastBatch:                  false,
 				newStatus:                    newRolloutRunStatusWithStart(0, pastTime), // started 10 min ago, 300s elapsed
 			},
 			want: true,
 		},
 		{
-			name: "gap within threshold on last batch, no strict check violation, delay elapsed -> auto-skip last batch",
+			name: "gap within threshold on last batch, delay elapsed -> auto-skip last batch",
 			args: args{
 				item:                         tolerationTarget(5, ptr.To[int32](300)),
 				info:                         newInfoBuilder().generation(1).observedGen(1).updatedAvailable(6).desired(10).observed(10).build(),
 				currentBatchExpectedReplicas: 10,
-				isLastBatch:                  true,
 				newStatus:                    newRolloutRunStatusWithStart(0, pastTime),
 			},
 			want: true,
 		},
 		{
-			name: "last batch with TerminatingReplicas != 0 returns false (strict check blocks auto-skip)",
+			name: "last batch with TerminatingReplicas != 0 returns false (replicas still converging)",
 			args: args{
 				item:                         tolerationTarget(5, ptr.To[int32](0)),
 				info:                         newInfoBuilder().generation(1).observedGen(1).updatedAvailable(6).desired(10).observed(10).terminating(1).build(),
 				currentBatchExpectedReplicas: 10,
-				isLastBatch:                  true,
 				newStatus:                    newRolloutRunStatusWithStart(0, now),
 			},
 			want: false,
@@ -170,7 +158,6 @@ func TestCanAutoSkipTargetRolloutRun(t *testing.T) {
 				item:                         tolerationTarget(5, nil),
 				info:                         newInfoBuilder().generation(1).observedGen(1).updatedAvailable(5).desired(10).build(),
 				currentBatchExpectedReplicas: 10,
-				isLastBatch:                  false,
 				newStatus:                    newRolloutRunStatusWithStart(0, now),
 			},
 			want: true,
@@ -179,7 +166,7 @@ func TestCanAutoSkipTargetRolloutRun(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := e.canAutoSkipTarget(tt.args.item, tt.args.info, tt.args.currentBatchExpectedReplicas, tt.args.isLastBatch, tt.args.newStatus)
+			got := e.canAutoSkipTarget(tt.args.item, tt.args.info, tt.args.currentBatchExpectedReplicas, tt.args.newStatus)
 			if got != tt.want {
 				t.Errorf("canAutoSkipTarget() = %v, want %v", got, tt.want)
 			}

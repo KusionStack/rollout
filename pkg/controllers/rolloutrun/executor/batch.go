@@ -230,7 +230,7 @@ func (e *batchExecutor) doBatchUpgrading(ctx *ExecutorContext) (bool, time.Durat
 		logger.V(3).Info("still waiting for target to be ready", "target", item.CrossClusterObjectNameReference, "reason", reason)
 
 		// Check auto-skip toleration for this workload
-		if !e.canAutoSkipTarget(item, info, currentBatchExpectedReplicas, isLastBatch, newStatus) {
+		if !e.canAutoSkipTarget(item, info, currentBatchExpectedReplicas, newStatus) {
 			allWorkloadsAutoSkippable = false
 		}
 
@@ -287,9 +287,9 @@ func (e *batchExecutor) doBatchUpgrading(ctx *ExecutorContext) (bool, time.Durat
 // canAutoSkipTarget checks if the workload target meets the auto-skip toleration conditions.
 // Returns true only when the workload is not ready due to a real deficit (gap > 0) within
 // the toleration threshold and the initial delay has elapsed.
-// Transient states (Generation mismatch, terminating replicas, last-batch overscaling)
-// are NOT auto-skippable because the gap is unreliable until the workload stabilizes.
-func (e *batchExecutor) canAutoSkipTarget(item rolloutv1alpha1.RolloutRunStepTarget, info *workload.Info, currentBatchExpectedReplicas int32, isLastBatch bool, newStatus *rolloutv1alpha1.RolloutRunStatus) bool {
+// Transient states (Generation mismatch, terminating replicas) are NOT auto-skippable
+// because the gap is unreliable until the workload stabilizes.
+func (e *batchExecutor) canAutoSkipTarget(item rolloutv1alpha1.RolloutRunStepTarget, info *workload.Info, currentBatchExpectedReplicas int32, newStatus *rolloutv1alpha1.RolloutRunStatus) bool {
 	if item.Toleration == nil || item.Toleration.FailureThreshold == nil {
 		return false
 	}
@@ -300,8 +300,12 @@ func (e *batchExecutor) canAutoSkipTarget(item rolloutv1alpha1.RolloutRunStepTar
 		return false
 	}
 
-	// On last batch, not skippable if observed replicas exceed desired or terminating replicas exist(strict check).
-	if isLastBatch && info.Status.ObservedReplicas > info.Status.DesiredReplicas || info.Status.TerminatingReplicas != 0 {
+	// Not skippable while replicas are terminating since the replica counts are still converging.
+	// Do not block on ObservedReplicas > DesiredReplicas here: workloads that upgrade by scaling
+	// out before scaling in (e.g. ModelDeployment) temporarily have more observed replicas than
+	// desired while updated replicas are not ready, which would otherwise make the last batch
+	// never auto-skippable even if the updated-available deficit is within the toleration.
+	if info.Status.TerminatingReplicas != 0 {
 		return false
 	}
 
