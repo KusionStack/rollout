@@ -1,0 +1,14 @@
+.gitignore
+  h_13088f1fe10508 32-34
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "fbe6451251a869acb81e88da906110f2f1c4bde3",
+  "prompts": {},
+  "humans": {
+    "h_13088f1fe10508": {
+      "author": "youngLiuHY <qyliu1996@163.com>"
+    }
+  }
+}
