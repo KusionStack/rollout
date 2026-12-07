@@ -1,0 +1,27 @@
+pkg/controllers/rolloutrun/executor/batch.go
+  s_2c370724f37188::t_184c485667ddc4 233,290-292,303-305,310
+pkg/controllers/rolloutrun/executor/can_auto_skip_target_test.go
+  s_2c370724f37188::t_1ef5891888b534 18
+  s_2c370724f37188::t_cb98eea5334806 35,50,63,74,80,85,88,96,107,118,129,140,151,162,173,182
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "a9bf9ea90a9342e9e3651a4e27f95d0b24a1ef5f",
+  "prompts": {},
+  "sessions": {
+    "s_2c370724f37188": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24f47-f649-7543-81b6-8eef3beb6815",
+        "model": "theta/DeepSeek-V4.1-Flash-1017"
+      },
+      "human_author": "youngLiuHY <qyliu1996@163.com>"
+    }
+  },
+  "trace_turns": {
+    "t_184c485667ddc4": 3,
+    "t_1ef5891888b534": 3,
+    "t_cb98eea5334806": 3
+  }
+}
